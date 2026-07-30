@@ -24,3 +24,16 @@ def get(url: str) -> requests.Response:
     response = _session.get(url, timeout=_TIMEOUT)
     logger.info("GET %s -> %d", url, response.status_code)
     return response
+
+
+def head(url: str) -> requests.Response:
+    """Perform a HEAD request using the shared session.
+
+    Identical headers and timeout as get(), but downloads no body.
+    Use for existence checks to save bandwidth.
+    Raises requests.RequestException on network failure (caller handles it).
+    """
+    logger.info("HEAD %s", url)
+    response = _session.head(url, timeout=_TIMEOUT, allow_redirects=True)
+    logger.info("HEAD %s -> %d", url, response.status_code)
+    return response

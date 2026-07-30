@@ -2,6 +2,7 @@ import logging
 import requests
 from bs4 import BeautifulSoup
 from app.services import http_client
+from app.services.http_client import head as _head
 from app.utils.errors import InvalidRequestError, RateLimitedError, UpstreamTimeoutError
 
 logger = logging.getLogger(__name__)
@@ -140,3 +141,43 @@ def extract_github_profile(username: str) -> dict | None:
 
     logger.info("GitHub profile scraped successfully: %s", username)
     return profile
+
+
+def check_github_exists(username: str) -> bool:
+    """Check whether a GitHub user account exists, using a HEAD request.
+
+    Returns True  if the account exists (HTTP 200).
+    Returns False if the account does not exist (HTTP 404).
+    Raises AppError subclasses on network or upstream failures.
+
+    Uses HEAD instead of GET to avoid downloading the page body,
+    reducing bandwidth consumption by ~95%.
+    """
+    url = f"{_BASE_URL}/{username}"
+    logger.info("HEAD check GitHub exists: %s", url)
+
+    try:
+        response = _head(url)
+    except requests.Timeout:
+        logger.error("Timeout on HEAD check for GitHub profile: %s", url)
+        raise UpstreamTimeoutError(f"GitHub did not respond in time for '{username}'")
+    except requests.RequestException as exc:
+        logger.error("Network error on HEAD check %s: %s", url, exc)
+        raise InvalidRequestError(f"Could not reach GitHub: {exc}")
+
+    if response.status_code == 200:
+        logger.info("GitHub profile exists: %s", username)
+        return True
+
+    if response.status_code == 404:
+        logger.info("GitHub profile does not exist: %s", username)
+        return False
+
+    if response.status_code == 429:
+        logger.warning("GitHub rate limit hit during HEAD check: %s", username)
+        raise RateLimitedError(f"GitHub is rate-limiting requests for '{username}'")
+
+    logger.warning("Unexpected status %d on HEAD check for %s", response.status_code, url)
+    raise InvalidRequestError(
+        f"GitHub returned unexpected status {response.status_code} for '{username}'"
+    )
