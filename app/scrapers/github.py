@@ -17,21 +17,38 @@ def _text(node) -> str | None:
     return value if value else None
 
 
-def _parse_count(anchor) -> int | None:
-    """Parse a follower/following count from an anchor tag's text content.
+def _parse_count(anchor) -> str | None:
+    """Return the raw count string from an anchor tag (e.g. '314k', '1.2m').
 
-    GitHub renders counts as e.g. '314k' inside the anchor. Returns the raw
-    string (e.g. '314k') converted to int when purely numeric, otherwise
-    returns the raw string so callers always get a value.
     Returns None if anchor is absent.
+    Used to capture the original display text before numeric conversion.
     """
     if anchor is None:
         return None
-    raw = anchor.get_text(separator=" ", strip=True).split()[0]
+    return anchor.get_text(separator=" ", strip=True).split()[0]
+
+
+def parse_number(text: str | None) -> int:
+    """Convert a human-readable count string to an integer.
+
+    Handles:
+      - Plain integers: '1000' → 1000
+      - Comma-separated: '1,234' → 1234
+      - 'k' suffix: '314k' → 314000
+      - 'm' suffix: '1.2m' → 1200000
+    Returns 0 on empty input, None, or any unrecognised format.
+    """
+    if not text:
+        return 0
+    text = text.strip().lower().replace(",", "")
     try:
-        return int(raw)
-    except ValueError:
-        return raw  # e.g. '314k' — keep as string rather than drop the data
+        if text.endswith("k"):
+            return int(float(text[:-1]) * 1_000)
+        if text.endswith("m"):
+            return int(float(text[:-1]) * 1_000_000)
+        return int(float(text))
+    except (ValueError, AttributeError):
+        return 0
 
 
 def extract_github_profile(username: str) -> dict | None:
@@ -104,15 +121,19 @@ def extract_github_profile(username: str) -> dict | None:
             except ValueError:
                 repos_count = None
 
+    followers_text = _parse_count(followers_anchor)   # raw string: '314k'
+    following_text = _parse_count(following_anchor)   # raw string: '10'
+
     profile = {
         "username": _text(login_node),
         "name": _text(name_node),
-        "bio": _text(bio_node),
+        "bio": _text(bio_node) or "",
         "company": _text(company_node),
         "location": _text(location_node),
         "avatar_url": avatar_url,
-        "followers": _parse_count(followers_anchor),
-        "following": _parse_count(following_anchor),
+        "followers": parse_number(followers_text),
+        "followers_text": followers_text or "",
+        "following": parse_number(following_text),
         "public_repos": repos_count,
         "profile_url": url,
     }
